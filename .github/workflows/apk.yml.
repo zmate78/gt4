@@ -1,0 +1,48 @@
+# Compila un APK experimental de GT4 Revisited + PR #332 (Online Public Beta).
+name: APK GT4 Beta experimental
+on: workflow_dispatch
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Bajar el port y unir el PR 332
+        run: |
+          git clone https://github.com/matt-pulsipher/GT4-revisited src
+          cd src
+          git config user.name build
+          git config user.email build@localhost
+          git checkout a4d9815621f5214554035220bf20014b8bc8ecdc
+          git fetch origin pull/332/head
+          git merge --no-ff --no-commit 2976de84014c1d14ed96a0344325d4bc6e16f6d6 || true
+          git checkout --ours docs/formats/race_display.md
+          python3 - <<'FIN'
+          import re
+          p = 'src/gt4r/menu/game_natives.cpp'
+          s = open(p).read()
+          s, n = re.subn(r'<<<<<<< [^\n]*\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n',
+              lambda m: m[1] + ''.join(l + '\n' for l in m[2].splitlines() if 'IsNetworkEnable' in l),
+              s, flags=re.S)
+          assert n == 1
+          open(p, 'w').write(s)
+          FIN
+          git add -A src docs
+          test -z "$(git diff --name-only --diff-filter=U)"
+          git submodule update --init --recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 21
+      - name: Instalar NDK y CMake
+        run: |
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+      - name: Compilar el APK
+        run: |
+          cd src
+          android/fetch-sdl.sh
+          cd android
+          ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gt4-beta-experimental
+          path: src/android/app/build/outputs/apk/debug/*.apk
